@@ -8,9 +8,14 @@
 .audio-transcript{white-space:pre-wrap;text-align:left;padding:12px 16px;background:#f7f9fa;border-radius:8px;margin-top:10px}
 .audio-preview li{margin:8px 0}.audio-opts{font-size:14px;margin-left:12px}.audio-stat{font-weight:600}
 @media(max-width:600px){.audio-card .flex{align-items:stretch}.audio-card button{min-height:44px}.audio-card select{width:auto;min-height:44px}}
-</style></head><body><header><div><div class="eyebrow">PERSONAL LEARNING WORKSPACE</div><h1>TOEIC Study Desk</h1><p>個人多益學習工作區</p></div><div><span class="tag" style="background:#254852;color:#d0e7e3">聽讀整合版 V1.3</span></div></header><nav id="nav"></nav><main id="main"></main><script id="seed" type="application/json">{"days": [], "words": [], "history": []}</script><script>
+/* 雲端登入表單與衝突比較區，沿用既有手機版版面。 */
+[hidden]{display:none!important}.cloud-header{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.cloud-header button{padding:6px 10px;font-size:12px;color:#d0e7e3;background:#254852;border-color:#527777;white-space:nowrap}
+.cloud-form{display:grid;gap:12px;max-width:440px}.cloud-form label{display:grid;gap:4px;font-weight:600}.cloud-form input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--ink)}
+.cloud-status{padding:10px 12px;border-radius:8px;background:#f3f6f6;overflow-wrap:anywhere}.cloud-email{overflow-wrap:anywhere}.cloud-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cloud-compare>div{padding:12px;border:1px solid var(--line);border-radius:8px}
+@media(max-width:480px){.cloud-compare{grid-template-columns:1fr}.cloud-header .tag{font-size:11px}.cloud-form button{min-height:44px}}
+</style></head><body><header><div><div class="eyebrow">PERSONAL LEARNING WORKSPACE</div><h1>TOEIC Study Desk</h1><p>個人多益學習工作區</p></div><div class="cloud-header"><span class="tag" style="background:#254852;color:#d0e7e3">雲端同步版 V1.4</span><button id="cloudBadge" type="button">雲端登入</button></div></header><nav id="nav"></nav><main id="main"></main><script id="seed" type="application/json">{"days": [], "words": [], "history": []}</script><script>
 'use strict';
-// 初始題庫與紀錄；本機儲存只保存學習資料，不連線、不傳輸個人資訊。
+// 初始題庫保持空白；沿用 V1.3 的本機儲存鍵，登入後才啟用雲端同步。
 const seed=JSON.parse(document.getElementById('seed').textContent), KEY='toeic-study-desk-v1:'+location.pathname.replace(/index\.html$/,'').replace(/\/?$/,'/');
 const clone=x=>JSON.parse(JSON.stringify(x));
 let state={...clone(seed),known:{},bookmarks:{},notes:{},draft:null};
@@ -19,7 +24,7 @@ try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);if(s
 // 舊資料升級：補齊內建單字的用法，不覆蓋既有紀錄。
 function enrichWords(){for(const base of seed.words){const w=state.words.find(x=>x.day===base.day&&x.term.toLowerCase()===base.term.toLowerCase());if(w){for(const k of ['usage','sentence','sentenceZh'])if(!w[k])w[k]=base[k];}else state.words.push(clone(base));}}
 enrichWords();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){storageWarning='本機儲存不可用或容量不足，請立即匯出備份。';}}
+function save(){if(cloud.stale){alert('另一個分頁已修改資料。此次變更尚未儲存，請先匯出本分頁備份再重新整理。');return;}try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){storageWarning='本機儲存不可用或容量不足，請立即匯出備份。';}cloudSaved();}
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), A='ABCD';
 const dayBy=n=>state.days.find(d=>d.day===Number(n));
 const attemptFor=n=>state.history.filter(h=>h.day===n).slice(-1)[0];
@@ -30,14 +35,14 @@ const duration=s=>`${Math.floor(s/60)}分${s%60?String(s%60).padStart(2,'0')+'�
 let wordOrder='random', wordRanks=new Map();
 let speechSession=null, speechMessage='', speechMessageKey='';
 let page='home', wordFilter={text:'',day:'all',known:'all',hide:false}, bankFilter={text:'',day:'all',part:'all',status:'all'}, flashIndex=0, flashReveal=false, timer=null;
-const pages=[['home','學習總覽'],['words','單字庫'],['bank','歷屆題庫與詳解'],['quiz','開始測驗'],['flash','單字卡'],['settings','新增與備份']];
+const pages=[['home','學習總覽'],['words','單字庫'],['bank','歷屆題庫與詳解'],['quiz','開始測驗'],['flash','單字卡'],['settings','新增與備份'],['cloud','雲端同步']];
 // 進入單字庫或單字卡時重新洗牌；篩選和熟悉度更新不會打亂當前順序。
-function go(p){stopSpeech('已停止播放。');if((p==='words'||p==='flash')&&p!==page){reshuffleWords();flashIndex=0;flashReveal=false;}page=p;render();window.scrollTo(0,0)}
+function go(p){stopSpeech('已停止播放。');if((p==='words'||p==='flash')&&p!==page){reshuffleWords();flashIndex=0;flashReveal=false;}page=p;render();window.scrollTo(0,0);if(!['quiz','settings'].includes(p))scheduleCloud(500)}
 // Fisher-Yates 洗牌，只改變顯示順序，不修改原始單字資料或學習紀錄。
 function reshuffleWords(){const ids=state.words.map(w=>w.id);for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}wordRanks=new Map(ids.map((id,i)=>[id,i]));}
 function orderWords(ws){if(wordOrder==='original')return ws;if(state.words.some(w=>!wordRanks.has(w.id)))reshuffleWords();return ws.sort((a,b)=>wordRanks.get(a.id)-wordRanks.get(b.id));} 
 function nav(){ $('nav').innerHTML=pages.map(([id,label])=>`<button class="${id===page?'active':''}" data-page="${id}">${label}</button>`).join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.page));}
-function render(){nav();({home,words,bank,quiz,flash,settings}[page]||home)();if(storageWarning)$('main').insertAdjacentHTML('afterbegin',`<div class="notice">${esc(storageWarning)}</div>`);}
+function render(){nav();({home,words,bank,quiz,flash,settings,cloud:cloudPage}[page]||home)();refreshCloudUI();if(storageWarning)$('main').insertAdjacentHTML('afterbegin',`<div class="notice">${esc(storageWarning)}</div>`);}
 function bar(n,d){return `<div class="bar"><span style="width:${d?Math.min(100,n/d*100):0}%"></span></div>`}
 function home(){let first=state.history.filter((h,i,a)=>a.findIndex(x=>x.day===h.day)===i), total=first.reduce((s,h)=>s+(dayBy(h.day)?.questions.length||0),0), right=first.reduce((s,h)=>s+score(h),0), known=state.words.filter(w=>state.known[w.id]==='known').length, next=state.days.find(d=>!initialFor(d.day));$('main').innerHTML=`<div class="flex spread"><div><h2>學習總覽</h2><p class="muted">追蹤首次測驗表現，安排下一步學習。</p></div><button class="primary" id="next">${state.days.length===0?'匯入學習備份':next?'開始 Day '+next.day:'查看題庫'}</button></div><div class="grid section">${[['累積首次正確率',pct(right,total),`${right} / ${total} 題`],['已完成單元',first.length+' / 56','八週訓練單元'],['單字熟悉度',known+' / '+state.words.length,'需由你自行標記'],['累積首次作答',duration(first.reduce((s,h)=>s+h.seconds,0)),'不含重做時間']].map(x=>`<div class="card"><div class="label">${x[0]}</div><div class="metric">${x[1]}</div><small>${x[2]}</small></div>`).join('')}</div><div class="two section"><div class="card"><h3>各 Part 首次正確率（聽力與閱讀）</h3>${[2,3,4,5,6,7].map(p=>{let n=0,r=0;first.forEach(h=>dayBy(h.day)?.questions.forEach((q,i)=>{if(q.part===p){n++;if(q.answer===h.answers[i])r++}}));return `<p class="flex spread"><b>Part ${p}</b><span>${r}/${n} · ${pct(r,n)}</span></p>${bar(r,n)}`}).join('')}<p class="foot">原創題庫尚未經 ETS 校準，正確率不能直接換算正式分數。</p></div><div class="card"><h3>錯題複習</h3><p class="muted">可查看已完成測驗的錯題及不確定題，針對需要加強的觀念複習。</p><button id="mistakes">複習錯題</button></div></div><h3 class="section">測驗紀錄</h3><div class="card tablewrap"><table><thead><tr><th>單元</th><th>首次正確率</th><th>首次時間</th><th>重做次數</th><th>操作</th></tr></thead><tbody>${state.days.map(d=>{let h=initialFor(d.day),count=state.history.filter(x=>x.day===d.day).length;return `<tr><td><b>Day ${d.day}</b><br><small>${esc(d.title)}</small></td><td>${h?pct(score(h),d.questions.length):'未測驗'}</td><td>${h?duration(h.seconds):'尚無'}</td><td>${Math.max(0,count-1)}</td><td><button data-start="${d.day}">${h?'重做':'作答'}</button> ${h?`<button data-review="${d.day}">詳解</button>`:''}</td></tr>`}).join('')}</tbody></table></div><details><summary>查看所有作答紀錄（含重做）</summary><div class="card tablewrap"><table><tr><th>單元</th><th>類型</th><th>答對</th><th>時間</th></tr>${state.history.map((h,i)=>`<tr><td>Day ${h.day}</td><td>${state.history.findIndex(x=>x.day===h.day)===i?'首次':'重做'}</td><td>${score(h)}/${dayBy(h.day)?.questions.length||0}</td><td>${duration(h.seconds)}</td></tr>`).join('')}</table></div></details>`;$('next').onclick=()=>state.days.length===0?go('settings'):next?start(next.day):go('bank');$('mistakes').onclick=()=>{bankFilter.status='wrong';go('bank')};document.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(+b.dataset.start));document.querySelectorAll('[data-review]').forEach(b=>b.onclick=()=>{bankFilter={text:'',day:b.dataset.review,part:'all',status:'all'};go('bank')});}
 // 單字庫：原始詞形、KK 音標、搭配詞、熟悉狀態與個人筆記。
@@ -333,8 +338,260 @@ function validateWord(w){if(!w||!Number.isInteger(w.day)||w.day<1||!['term','kk'
 function copy(text){if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(()=>alert('已複製')).catch(()=>prompt('請複製以下內容',text))}else{const a=document.createElement('textarea');a.value=text;document.body.appendChild(a);a.select();try{if(!document.execCommand('copy'))throw Error();alert('已複製')}catch(e){prompt('請複製以下內容',text)}a.remove()}}
 function download(name,data){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function settings(){const next=Math.max(0,...state.days.map(d=>d.day))+1;const base={translation:'題目或完整句中文翻譯',tip:'解題技巧',topic:'考點'};
-const sample={day:next,title:'聽讀整合測驗',minutes:12,passages:[],listening:[{id:'g1',part:3,lines:[{speaker:'A',text:'Have you received the revised quotation?',lang:'en-US'},{speaker:'B',text:'Yes, I will forward it this afternoon.',lang:'en-GB'}],translation:'A：你收到修訂後的報價單了嗎？\nB：收到了，我今天下午會轉寄。'}],questions:[{part:2,stem:'When is the invoice due?',options:['On Friday.','At the front desk.','Yes, I sent it.'],answer:0,...base,reasons:['A 解析','B 解析','C 解析'],choiceTranslations:['星期五。','在服務台。','是的，我寄出了。']},{part:3,audioId:'g1',stem:'What will the speaker do?',options:['Forward a quotation','Buy new equipment','Meet a client','Cancel an order'],answer:0,...base,reasons:['A 解析','B 解析','C 解析','D 解析']},{part:5,stem:'Example ______.',options:['A','B','C','D'],answer:0,...base,reasons:['A 解析','B 解析','C 解析','D 解析']}]};$('main').innerHTML=`<h2>新增內容與資料備份</h2><p class="muted">學習資料僅保存在目前瀏覽器。首次使用可先還原既有 JSON 備份；新題目及指定單字仍由 ChatGPT 手動產生，再匯入本頁。</p>${demoPanel()}<div class="card"><h3>新增測驗</h3><p>複製提示詞給 ChatGPT，將取得的純 JSON 貼入下方即可新增。答案索引從 0 開始；Part 2 僅 A、B、C 三個選項，其他題型有 A～D。V1.2 閱讀測驗 JSON 仍可匯入。</p><button id="promptquiz">複製 Day ${next} 出題提示詞</button> <button id="formatquiz">複製格式範例</button><textarea id="quizjson" placeholder="貼上新測驗 JSON（單一測驗物件）"></textarea><button id="importquiz" class="primary">匯入新測驗</button></div><div class="card"><h3>新增指定單字與片語</h3><p>保留你自行選擇的原詞形與 KK 音標。可使用下方欄位直接新增，也可貼上 JSON 陣列批次匯入。</p><div class="searchbar"><input id="term" type="text" placeholder="單字或片語"><input id="kk" type="text" placeholder="KK 音標"><input id="pos" type="text" placeholder="詞性"><input id="wd" type="number" min="1" value="${Math.max(1,...state.history.map(h=>h.day))}" style="width:80px;padding:10px;border:1px solid var(--line);border-radius:8px"></div><input id="meaning" class="wide" type="text" placeholder="中文意思"><div class="searchbar"><input id="example" type="text" placeholder="英文搭配或例句"><input id="exampleZh" type="text" placeholder="搭配或例句的中文翻譯"></div><button id="addword">新增單字</button><hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><button id="promptwords">複製單字整理提示詞</button><textarea id="wordjson" placeholder="貼上單字 JSON 陣列"></textarea><button id="importwords" class="primary">批次匯入單字</button></div><div class="card"><h3>備份與還原</h3><p>資料由目前瀏覽器保存，電腦及手機暫未自動同步。請定期匯出備份，勿將備份上傳至公開儲存庫。</p><div class="flex"><button id="export" class="primary">匯出完整 JSON 備份</button><label>還原備份：<input type="file" id="restore" accept=".json,application/json"></label></div><p class="foot">還原備份會覆蓋目前資料，需再次確認。請勿將備份交給不信任的人。</p></div>`;$('promptquiz').onclick=()=>copy(`請依我的多益歷次紀錄出 Day ${next} 原創聽讀整合測驗，共10題：聽力4題、閱讀6題，難度850～900分設計估計，融入陌生詞彙及錯題變化。輸出純 JSON，不要 Markdown。欄位範例：${JSON.stringify(sample)}。Part 2 使用 stem 存放英文問句、options 放三個英文回答、answer 索引0~2、reasons 三項，並提供 choiceTranslations 三項。Part 3/4 使用 listening 陣列，共用題組含唯一 id、part、lines（每句含 speaker、text、可選 lang，如 en-US 或 en-GB）及完整中文 translation；每個相關題目以 audioId 指向該題組，stem 為英文問題，options 四項。聽力四題可用 Part 2 一題與 Part 3 或4三題。Part 5/6/7 題目四選一，answer 索引0~3；閱讀文章放 passages，每篇含 title、body，所有閱讀題共用同一組文章。reasons、translation、tip 使用繁體中文，確保唯一正確答案，勿自行生成單字表。`);$('formatquiz').onclick=()=>copy(JSON.stringify(sample,null,2));$('importquiz').onclick=()=>{try{let d=JSON.parse($('quizjson').value);validateDay(d);if(dayBy(d.day))throw Error('此 Day 已存在，不會覆蓋舊資料');d.questions.forEach((q,i)=>q.id=`d${d.day}q${i+1}`);state.days.push(d);state.days.sort((a,b)=>a.day-b.day);save();alert('新增成功');settings()}catch(e){alert('匯入失敗：'+e.message)}};
+const sample={day:next,title:'聽讀整合測驗',minutes:12,passages:[],listening:[{id:'g1',part:3,lines:[{speaker:'A',text:'Have you received the revised quotation?',lang:'en-US'},{speaker:'B',text:'Yes, I will forward it this afternoon.',lang:'en-GB'}],translation:'A：你收到修訂後的報價單了嗎？\nB：收到了，我今天下午會轉寄。'}],questions:[{part:2,stem:'When is the invoice due?',options:['On Friday.','At the front desk.','Yes, I sent it.'],answer:0,...base,reasons:['A 解析','B 解析','C 解析'],choiceTranslations:['星期五。','在服務台。','是的，我寄出了。']},{part:3,audioId:'g1',stem:'What will the speaker do?',options:['Forward a quotation','Buy new equipment','Meet a client','Cancel an order'],answer:0,...base,reasons:['A 解析','B 解析','C 解析','D 解析']},{part:5,stem:'Example ______.',options:['A','B','C','D'],answer:0,...base,reasons:['A 解析','B 解析','C 解析','D 解析']}]};$('main').innerHTML=`<h2>新增內容與資料備份</h2><p class="muted">新題目及指定單字仍由 ChatGPT 手動產生，再匯入本頁。登入雲端後，已儲存的學習紀錄會同步；未登入則僅保留在本機。</p>${demoPanel()}<div class="card"><h3>新增測驗</h3><p>複製提示詞給 ChatGPT，將取得的純 JSON 貼入下方即可新增。答案索引從 0 開始；Part 2 僅 A、B、C 三個選項，其他題型有 A～D。V1.2 閱讀測驗 JSON 仍可匯入。</p><button id="promptquiz">複製 Day ${next} 出題提示詞</button> <button id="formatquiz">複製格式範例</button><textarea id="quizjson" placeholder="貼上新測驗 JSON（單一測驗物件）"></textarea><button id="importquiz" class="primary">匯入新測驗</button></div><div class="card"><h3>新增指定單字與片語</h3><p>保留你自行選擇的原詞形與 KK 音標。可使用下方欄位直接新增，也可貼上 JSON 陣列批次匯入。</p><div class="searchbar"><input id="term" type="text" placeholder="單字或片語"><input id="kk" type="text" placeholder="KK 音標"><input id="pos" type="text" placeholder="詞性"><input id="wd" type="number" min="1" value="${Math.max(1,...state.history.map(h=>h.day))}" style="width:80px;padding:10px;border:1px solid var(--line);border-radius:8px"></div><input id="meaning" class="wide" type="text" placeholder="中文意思"><div class="searchbar"><input id="example" type="text" placeholder="英文搭配或例句"><input id="exampleZh" type="text" placeholder="搭配或例句的中文翻譯"></div><button id="addword">新增單字</button><hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><button id="promptwords">複製單字整理提示詞</button><textarea id="wordjson" placeholder="貼上單字 JSON 陣列"></textarea><button id="importwords" class="primary">批次匯入單字</button></div><div class="card"><h3>備份與還原</h3><p>登入後可自動同步正式學習資料。建議定期另存完整備份；作答中的草稿僅存在本機。勿將私人備份上傳至公開儲存庫。</p><div class="flex"><button id="export" class="primary">匯出完整 JSON 備份</button><label>還原備份：<input type="file" id="restore" accept=".json,application/json"></label></div><p class="foot">還原備份會覆蓋目前資料，需再次確認。請勿將備份交給不信任的人。</p></div>`;$('promptquiz').onclick=()=>copy(`請依我的多益歷次紀錄出 Day ${next} 原創聽讀整合測驗，共10題：聽力4題、閱讀6題，難度850～900分設計估計，融入陌生詞彙及錯題變化。輸出純 JSON，不要 Markdown。欄位範例：${JSON.stringify(sample)}。Part 2 使用 stem 存放英文問句、options 放三個英文回答、answer 索引0~2、reasons 三項，並提供 choiceTranslations 三項。Part 3/4 使用 listening 陣列，共用題組含唯一 id、part、lines（每句含 speaker、text、可選 lang，如 en-US 或 en-GB）及完整中文 translation；每個相關題目以 audioId 指向該題組，stem 為英文問題，options 四項。聽力四題可用 Part 2 一題與 Part 3 或4三題。Part 5/6/7 題目四選一，answer 索引0~3；閱讀文章放 passages，每篇含 title、body，所有閱讀題共用同一組文章。reasons、translation、tip 使用繁體中文，確保唯一正確答案，勿自行生成單字表。`);$('formatquiz').onclick=()=>copy(JSON.stringify(sample,null,2));$('importquiz').onclick=()=>{try{let d=JSON.parse($('quizjson').value);validateDay(d);if(dayBy(d.day))throw Error('此 Day 已存在，不會覆蓋舊資料');d.questions.forEach((q,i)=>q.id=`d${d.day}q${i+1}`);state.days.push(d);state.days.sort((a,b)=>a.day-b.day);save();alert('新增成功');settings()}catch(e){alert('匯入失敗：'+e.message)}};
 function addWords(arr){if(!Array.isArray(arr)||!arr.length)throw Error('請提供單字陣列');arr.forEach(validateWord);let added=0;for(let w of arr){if(state.words.some(x=>x.day===w.day&&x.term.toLowerCase()===w.term.toLowerCase()))continue;state.words.push({...w,id:'w'+Date.now()+'_'+state.words.length,source:'使用者指定'});added++}save();alert(`新增 ${added} 項（同一天重複詞形已略過）`);settings()}
-$('addword').onclick=()=>{try{let w={day:+$('wd').value};for(let k of ['term','kk','pos','meaning','example','exampleZh'])w[k]=$(k).value.trim();addWords([w])}catch(e){alert(e.message)}};$('promptwords').onclick=()=>copy('請只整理我接下來指定的單字及片語，保留原詞形與語境，附KK音標、詞性、繁體中文、搭配詞及翻譯、用法及完整例句與中文翻譯。輸出純 JSON 陣列，不要 Markdown。格式：[ {"day":3,"term":"單字","kk":"KK音標","pos":"詞性","meaning":"中文意思","example":"英文搭配","exampleZh":"搭配的中文","usage":"用法","sentence":"完整例句","sentenceZh":"例句翻譯"} ]。我指定的單字如下：');$('importwords').onclick=()=>{try{addWords(JSON.parse($('wordjson').value))}catch(e){alert('匯入失敗：'+e.message)}};$('export').onclick=()=>download('TOEIC_backup.json',state);$('restore').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(!Array.isArray(data.days)||!Array.isArray(data.words)||!Array.isArray(data.history))throw Error('備份格式不完整');data.days.forEach(validateDay);data.words.forEach(validateWord);if(new Set(data.days.map(d=>d.day)).size!==data.days.length)throw Error('測驗日期重複');if(data.history.some(h=>{let d=data.days.find(x=>x.day===h.day);return !d||!Array.isArray(h.answers)||h.answers.length!==d.questions.length||h.answers.some((x,i)=>!Number.isInteger(x)||x<0||x>=d.questions[i].options.length)||!Number.isFinite(h.seconds)||h.seconds<0||!Array.isArray(h.uncertain)}))throw Error('作答紀錄格式錯誤');if(!confirm('確定以此備份覆蓋現有資料？'))return;stopSpeech();state={...clone(seed),known:{},bookmarks:{},notes:{},draft:null,...data};enrichWords();save();go('home')}catch(err){alert('還原失敗：'+err.message)}};bindDemoPanel()}
+$('addword').onclick=()=>{try{let w={day:+$('wd').value};for(let k of ['term','kk','pos','meaning','example','exampleZh'])w[k]=$(k).value.trim();addWords([w])}catch(e){alert(e.message)}};$('promptwords').onclick=()=>copy('請只整理我接下來指定的單字及片語，保留原詞形與語境，附KK音標、詞性、繁體中文、搭配詞及翻譯、用法及完整例句與中文翻譯。輸出純 JSON 陣列，不要 Markdown。格式：[ {"day":3,"term":"單字","kk":"KK音標","pos":"詞性","meaning":"中文意思","example":"英文搭配","exampleZh":"搭配的中文","usage":"用法","sentence":"完整例句","sentenceZh":"例句翻譯"} ]。我指定的單字如下：');$('importwords').onclick=()=>{try{addWords(JSON.parse($('wordjson').value))}catch(e){alert('匯入失敗：'+e.message)}};$('export').onclick=()=>download('TOEIC_backup.json',state);$('restore').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(!Array.isArray(data.days)||!Array.isArray(data.words)||!Array.isArray(data.history))throw Error('備份格式不完整');data.days.forEach(validateDay);data.words.forEach(validateWord);if(new Set(data.days.map(d=>d.day)).size!==data.days.length)throw Error('測驗日期重複');if(data.history.some(h=>{let d=data.days.find(x=>x.day===h.day);return !d||!Array.isArray(h.answers)||h.answers.length!==d.questions.length||h.answers.some((x,i)=>!Number.isInteger(x)||x<0||x>=d.questions[i].options.length)||!Number.isFinite(h.seconds)||h.seconds<0||!Array.isArray(h.uncertain)}))throw Error('作答紀錄格式錯誤');if(!confirm('確定以此備份覆蓋本機資料？若已登入，同步時也可能更新雲端版本。'))return;stopSpeech();state={...clone(seed),known:{},bookmarks:{},notes:{},draft:null,...data};enrichWords();save();go('home')}catch(err){alert('還原失敗：'+err.message)}};bindDemoPanel()}
+// ── V1.4 雲端同步 ──
+// 公開金鑰只供瀏覽器存取；資料表的 RLS 以登入者 UUID 限制讀寫。
+// 不將密碼、存取權杖、個人題庫或歷史資料寫進公開網頁原始碼。
+const CLOUD_URL='https://avuddudzpbvatchzdgyu.supabase.co';
+const CLOUD_KEY='sb_publishable_Qdrlmzg8ghgHfmpxNF_SMg_D2JZI-a_';
+const CLOUD_META=KEY+':cloud-meta-v1', CLOUD_RECOVERY=KEY+':cloud-recovery-v1';
+const CLOUD_FIELDS=['days','words','history','known','bookmarks','notes'];
+const cloud={client:null,user:null,ready:false,busy:false,conflict:null,message:'正在初始化雲端連線…',kind:'muted',timer:null,meta:null,stale:false};
+let durableFingerprint='';
+// 只同步正式題庫與學習進度。草稿、播放模式、語速等保留本機。
+function cloudSnapshot(source=state){
+  const result={};for(const k of CLOUD_FIELDS)result[k]=clone(source[k]??(['days','words','history'].includes(k)?[]:{}));return result;
+}
+// JSONB 可能改變物件屬性順序；比較時排序鍵名，陣列的順序仍保留。
+function canonical(value){
+  if(value===null||typeof value!=='object')return JSON.stringify(value);
+  if(Array.isArray(value))return '['+value.map(canonical).join(',')+']';
+  return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
+}
+async function fingerprint(value){
+  if(!window.crypto?.subtle)throw Error('雲端同步需使用 HTTPS 安全連線。');
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(value)));
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function validateCloudState(data){
+  if(!data||!Array.isArray(data.days)||!Array.isArray(data.words)||!Array.isArray(data.history))throw Error('學習資料格式不完整，已停止同步。');
+  data.days.forEach(validateDay);data.words.forEach(w=>{validateWord(w);if(typeof w.id!=='string'||!w.id)throw Error('單字缺少識別碼。');});
+  if(new Set(data.days.map(d=>d.day)).size!==data.days.length)throw Error('測驗日期重複。');
+  if(new Set(data.words.map(w=>w.id)).size!==data.words.length)throw Error('單字識別碼重複。');
+  for(const h of data.history){
+    const d=data.days.find(x=>x.day===h?.day);
+    if(!d||!Array.isArray(h.answers)||h.answers.length!==d.questions.length||h.answers.some((x,i)=>!Number.isInteger(x)||x<0||x>=d.questions[i].options.length)||!Number.isFinite(h.seconds)||h.seconds<0||!Array.isArray(h.uncertain))throw Error('作答紀錄格式有誤，已停止同步。');
+  }
+  for(const k of ['known','bookmarks','notes'])if(data[k]!=null&&(typeof data[k]!=='object'||Array.isArray(data[k])))throw Error('學習標記格式有誤。');
+}
+const emptySnapshot=s=>!s.days.length&&!s.words.length&&!s.history.length&&['known','bookmarks','notes'].every(k=>!Object.keys(s[k]).length);
+const cloudCounts=s=>s?s.days.length+' 份測驗、'+s.words.length+' 項單字、'+s.history.length+' 筆作答':'尚無雲端資料';
+function cloudStatus(message,kind='muted'){cloud.message=message;cloud.kind=kind;refreshCloudUI();}
+function loadCloudMeta(){
+  try{const m=JSON.parse(localStorage.getItem(CLOUD_META));return m&&typeof m.userId==='string'&&typeof m.hash==='string'&&Number.isSafeInteger(m.revision)?m:null;}catch{return null;}
+}
+function markCloudBase(userId,revision,hash){
+  cloud.meta={userId,revision,hash};
+  try{localStorage.setItem(CLOUD_META,JSON.stringify(cloud.meta));return true;}
+  catch{storageWarning='無法儲存同步版本，請匯出備份；重新開啟後可能需要確認資料版本。';return false;}
+}
+function cloudSaved(){
+  const next=canonical(cloudSnapshot());
+  if(next!==durableFingerprint){durableFingerprint=next;if(cloud.user&&!cloud.conflict){cloudStatus('本機有新變更，等待同步…');scheduleCloud(1100);}}
+}
+function scheduleCloud(delay=700){
+  if(!cloud.user||cloud.stale)return;
+  clearTimeout(cloud.timer);cloud.timer=setTimeout(()=>syncCloud(),delay);
+}
+function refreshCloudUI(){
+  const header=$('cloudBadge');
+  if(header){header.textContent=cloud.stale?'其他分頁已更新':cloud.conflict?'同步待確認':!cloud.ready?'雲端初始化':!cloud.user?'雲端登入':cloud.busy?'同步中…':cloud.kind==='good'?'雲端已同步':cloud.kind==='bad'?'同步待處理':'雲端同步';header.title=cloud.message;}
+  const status=$('cloudStatus');if(status){status.textContent=cloud.message;status.className='cloud-status '+cloud.kind;}
+  const panel=$('cloudConflict');if(panel){
+    const c=cloud.conflict;
+    panel.hidden=!c;
+    if(c){
+      $('cloudLocalCounts').textContent=cloudCounts(cloudSnapshot());
+      $('cloudRemoteCounts').textContent=cloudCounts(c.remote);
+      $('cloudReason').textContent=c.reason;
+      $('cloudUseRemote').disabled=cloud.busy||!c.remote;
+      $('cloudUseLocal').disabled=cloud.busy;
+      $('cloudExportRemote').disabled=!c.remote;
+    }
+  }
+  for(const id of ['cloudSyncNow','cloudLogout','cloudLogin'])if($(id))$(id).disabled=cloud.busy||!cloud.ready||cloud.stale&&id==='cloudSyncNow';
+}
+function cloudPage(){
+  $('main').innerHTML=`<h2>雲端同步</h2><p class="muted">使用同一個個人帳號登入電腦與手機。新題庫、單字庫、熟悉度及已交卷紀錄會同步；尚未交卷及聽力設定保留於各裝置。</p>
+  <div class="card"><h3>${cloud.user?'帳號與同步狀態':'登入個人帳號'}</h3>
+  ${cloud.user?`<p class="cloud-email">${esc(cloud.user.email||'已登入')}</p><div class="flex"><button id="cloudSyncNow" class="primary">立即同步</button><button id="cloudLogout">登出</button></div><p class="foot">登出後仍保留這個瀏覽器的學習資料。若為共用裝置，請勿讓他人使用相同瀏覽器設定檔。</p>`:`<form id="cloudForm" class="cloud-form"><label>電子郵件<input id="cloudEmail" type="email" autocomplete="username" required></label><label>密碼<input id="cloudPassword" type="password" autocomplete="current-password" required></label><button class="primary" id="cloudLogin" type="submit">登入並同步</button></form><p class="foot">使用在 Supabase 建立的專屬帳號。未登入也能在本機使用，網站不提供公開註冊。</p>`}
+  <p id="cloudStatus" role="status" aria-live="polite" class="cloud-status"></p></div>
+  <div id="cloudConflict" class="card" hidden><h3 class="danger">需要確認資料版本</h3><p id="cloudReason"></p><div class="cloud-compare"><div><b>此裝置</b><p id="cloudLocalCounts"></p></div><div><b>雲端</b><p id="cloudRemoteCounts"></p></div></div><p>請確認兩份資料，再選擇要保留的版本。選擇前建議先匯出兩份；網站也會儲存一份本機復原備份。</p><div class="flex"><button id="cloudExportLocal">匯出此裝置</button><button id="cloudExportRemote">匯出雲端</button></div><div class="flex section"><button id="cloudUseLocal">保留此裝置，更新雲端</button><button id="cloudUseRemote">使用雲端，更新此裝置</button></div></div>
+  <div class="card"><h3>同步與備份</h3><p>有網路且保持登入時，網頁會在變更後及定期檢查雲端。請確認顯示「雲端已同步」再換裝置，避免兩台同時修改。</p><p class="muted">離線時可正常使用本機資料；恢復連線後會再同步。切勿將私人備份上傳至公開 GitHub。</p><div class="flex"><button id="cloudBackup">匯出完整備份</button><button id="cloudRecovery">匯出最近一次衝突復原備份</button></div></div>`;
+  if($('cloudForm'))$('cloudForm').onsubmit=async e=>{
+    e.preventDefault();if(cloud.busy||!cloud.client)return;
+    const email=$('cloudEmail').value.trim(),password=$('cloudPassword').value;
+    cloud.busy=true;cloudStatus('登入中…');
+    try{
+      const {data,error}=await cloud.client.auth.signInWithPassword({email,password});
+      if(error)throw error;
+      if(!data.user)throw Error('登入未完成。');
+      cloud.user=data.user;cloud.conflict=null;cloud.meta=loadCloudMeta();cloudPage();cloudStatus('登入成功，檢查資料版本…');
+    }catch(err){cloudStatus('無法登入：'+cloudSafeError(err),'bad');}
+    finally{cloud.busy=false;refreshCloudUI();if(cloud.user)scheduleCloud(0);}
+  };
+  if($('cloudLogout'))$('cloudLogout').onclick=async()=>{
+    if(cloud.busy||!confirm('登出後將停止同步，本機資料仍會保留。確定登出？'))return;
+    clearTimeout(cloud.timer);cloud.busy=true;cloudStatus('登出中…');
+    try{const {error}=await cloud.client.auth.signOut({scope:'local'});if(error)throw error;cloud.user=null;cloud.conflict=null;cloudStatus('已登出，資料仍保留本機。');}
+    catch(err){cloudStatus('登出失敗：'+cloudSafeError(err),'bad');}
+    finally{cloud.busy=false;if(page==='cloud')cloudPage();refreshCloudUI();}
+  };
+  if($('cloudSyncNow'))$('cloudSyncNow').onclick=()=>syncCloud();
+  $('cloudBackup').onclick=$('cloudExportLocal').onclick=()=>download('TOEIC_backup.json',state);
+  $('cloudExportRemote').onclick=()=>{if(cloud.conflict?.remote)download('TOEIC_cloud_backup.json',cloud.conflict.remote);};
+  $('cloudRecovery').onclick=()=>{try{const raw=localStorage.getItem(CLOUD_RECOVERY);if(!raw){alert('尚無衝突復原備份。');return;}download('TOEIC_sync_recovery.json',JSON.parse(raw));}catch{alert('無法讀取復原備份。');}};
+  $('cloudUseLocal').onclick=()=>{if(cloud.conflict&&confirm('確定以此裝置的全部學習資料更新雲端？另一版本會先備份在本機。'))syncCloud('local');};
+  $('cloudUseRemote').onclick=()=>{if(cloud.conflict?.remote&&confirm('確定採用雲端版本？本機舊資料將先備份；若草稿所屬題庫不同，草稿也會一併備份後清除。'))syncCloud('remote');};
+  refreshCloudUI();
+}
+// 只顯示簡明錯誤，不輸出權杖、密碼或服務回應內文。
+function cloudSafeError(err){
+  if(err?.code==='invalid_credentials'||err?.message==='Invalid login credentials')return '電子郵件或密碼錯誤。';
+  if(err?.code==='email_not_confirmed')return '帳號尚未確認電子郵件。';
+  if(err?.code==='42501'||err?.code==='PGRST205'||err?.code==='42P01')return '資料表尚未開放或權限不足，請確認 Supabase 設定。';
+  if(err?.message==='Failed to fetch'||err?.name==='AuthRetryableFetchError'||String(err?.message).includes('fetch failed'))return '網路連線失敗，請稍後重試。';
+  return err?.safeMessage||'暫時無法連線或驗證資料，請重試。';
+}
+function safeCloudError(message){const e=Error(message);e.safeMessage=message;return e;}
+function verifiedRow(row){
+  if(!row)return null;
+  if(!Number.isSafeInteger(row.revision)||row.revision<1)throw safeCloudError('雲端版本格式無效，已停止同步。');
+  try{validateCloudState(row.study_state);}catch{throw safeCloudError('雲端資料格式異常，已保留本機資料。');}
+  return {revision:row.revision,remote:cloudSnapshot(row.study_state)};
+}
+function setCloudConflict(reason,remote,revision,localCanonical){
+  cloud.conflict={reason,remote:remote?clone(remote):null,revision,localCanonical,remoteCanonical:remote?canonical(remote):null};
+  cloudStatus('兩份資料需確認，已暫停自動覆蓋。','bad');
+}
+function backupConflict(local,remote){
+  // 若裝置儲存空間不足，不冒險覆蓋任何一份資料。
+  try{localStorage.setItem(CLOUD_RECOVERY,JSON.stringify({createdAt:new Date().toISOString(),local:clone(state),cloud:remote?clone(remote):null}));}
+  catch{throw safeCloudError('儲存空間不足，無法建立衝突復原備份。請先匯出兩份資料並清理空間。');}
+}
+function draftCompatible(incoming){
+  if(!state.draft)return true;
+  const oldDay=state.days.find(d=>d.day===state.draft.day),newDay=incoming.days.find(d=>d.day===state.draft.day);
+  return !!oldDay&&!!newDay&&canonical(oldDay)===canonical(newDay);
+}
+function adoptCloud(remote,force=false){
+  if(!draftCompatible(remote)&&!force)return false;
+  const next={...state,...clone(remote),draft:draftCompatible(remote)?state.draft:null};
+  try{localStorage.setItem(KEY,JSON.stringify(next));}
+  catch{throw safeCloudError('本機儲存空間不足，未覆蓋任何學習資料。');}
+  state=next;durableFingerprint=canonical(cloudSnapshot());reshuffleWords();flashIndex=0;flashReveal=false;
+  render();return true;
+}
+// 更新時同時比對 user_id 與 revision。若另一裝置先寫入，UPDATE 會回傳零筆，絕不盲目覆蓋。
+async function writeCloud(client,userId,revision,local){
+  const query=revision===null?client.from('toeic_study').insert({user_id:userId,study_state:local}):client.from('toeic_study').update({study_state:local}).eq('user_id',userId).eq('revision',revision);
+  const {data,error}=await query.select('revision,study_state').maybeSingle();
+  if(error){if(error.code==='23505')return null;throw error;}
+  return verifiedRow(data);
+}
+async function syncCloud(choice=null){
+  if(!cloud.client||!cloud.user||cloud.busy||cloud.stale)return;
+  if(navigator.onLine===false){cloudStatus('目前離線，本機資料已保留。');return;}
+  if(cloud.conflict&&!choice)return;
+  const expected=choice?cloud.conflict:null;
+  const client=cloud.client,userId=cloud.user.id;
+  cloud.busy=true;cloudStatus('正在檢查雲端學習資料…');
+  let retry=false;
+  try{
+    const {data,error}=await client.from('toeic_study').select('revision,study_state').eq('user_id',userId).maybeSingle();
+    if(error)throw error;
+    if(cloud.user?.id!==userId||cloud.stale)return;
+    const row=verifiedRow(data),remote=row?.remote??null,rev=row?.revision??null;
+    const local=cloudSnapshot();try{validateCloudState(local);}catch{throw safeCloudError('本機資料格式異常，請先匯出備份。');}
+    const lc=canonical(local),rc=remote?canonical(remote):null;
+    const lh=await fingerprint(local),rh=remote?await fingerprint(remote):null;
+    if(cloud.user?.id!==userId||cloud.stale)return;
+    // 等待網路或摘要計算期間若有新修改，重新讀取，不使用過期快照。
+    if(canonical(cloudSnapshot())!==lc){if(choice){setCloudConflict('確認期間本機又有更新，請重新確認。',remote,rev,canonical(cloudSnapshot()));}else retry=true;return;}
+    const meta=cloud.meta,own=meta?.userId===userId;
+    let action=null;
+    if(choice){
+      if(!expected||expected.revision!==rev||expected.localCanonical!==lc||expected.remoteCanonical!==rc){
+        setCloudConflict('確認期間又有更新，請重新確認最新版本。',remote,rev,lc);return;
+      }
+      backupConflict(local,remote);action=choice==='local'?'push':'pull';
+    }else if(meta&&!own){
+      setCloudConflict('此裝置曾與另一帳號同步，請確認是否要將這些資料移至目前帳號。',remote,rev,lc);return;
+    }else if(remote&&lc===rc){
+      cloud.conflict=null;markCloudBase(userId,rev,lh);cloudStatus('雲端已同步。','good');return;
+    }else if(!remote){
+      if(own){setCloudConflict('原本的雲端紀錄目前不存在，請確認是否要重新上傳。',null,null,lc);return;}
+      action='push';
+    }else if(own){
+      if(lh===meta.hash)action='pull'; // 本機沒有改動，採用最新雲端版本。
+      else if(rh===meta.hash)action='push'; // 雲端內容沒有改動，安全上傳本機變更。
+      else{setCloudConflict('兩台裝置各自修改了學習資料。請先備份並選擇要保留的完整版本。',remote,rev,lc);return;}
+    }else if(emptySnapshot(local))action='pull';
+    else if(emptySnapshot(remote))action='push';
+    else{setCloudConflict('首次同步時，此裝置與雲端均有不同學習資料。請選擇要保留的版本。',remote,rev,lc);return;}
+    if(action==='pull'){
+      if(!remote)throw safeCloudError('目前沒有可下載的雲端資料。');
+      // 避免在測驗、播放音訊或輸入匯入表單時突然刷新畫面。
+      if(!choice&&(['quiz','settings'].includes(page)||speechSession)){
+        cloudStatus('雲端有新資料，離開測驗或新增頁面後將自動下載。');return;
+      }
+      if(!draftCompatible(remote)&&!choice){setCloudConflict('雲端題庫與此裝置尚未交卷的草稿不同，請先完成測驗或手動確認。',remote,rev,lc);return;}
+      if(!adoptCloud(remote,!!choice))throw safeCloudError('目前草稿與雲端題庫不同。');
+      cloud.conflict=null;markCloudBase(userId,rev,rh);cloudStatus('雲端已同步，已更新此裝置。','good');return;
+    }
+    if(action==='push'){
+      const updated=await writeCloud(client,userId,rev,local);
+      if(cloud.user?.id!==userId||cloud.stale)return;
+      if(!updated){if(choice){const fresh=await client.from('toeic_study').select('revision,study_state').eq('user_id',userId).maybeSingle();if(fresh.error)throw fresh.error;const latest=verifiedRow(fresh.data);setCloudConflict('確認期間雲端又有更新，請重新確認。',latest?.remote??null,latest?.revision??null,canonical(cloudSnapshot()));}else{cloud.conflict=null;retry=true;cloudStatus('雲端版本剛有更新，重新檢查…');}return;}
+      if(canonical(updated.remote)!==lc)throw safeCloudError('雲端回傳內容與上傳內容不同，請先備份並確認。');
+      cloud.conflict=null;markCloudBase(userId,updated.revision,lh);
+      if(canonical(cloudSnapshot())===lc)cloudStatus('雲端已同步，已儲存最新紀錄。','good');
+      else{retry=true;cloudStatus('同步期間有新變更，等待上傳…');}
+    }
+  }catch(err){cloudStatus('同步未完成：'+cloudSafeError(err)+' 本機資料仍保留。','bad');}
+  finally{cloud.busy=false;refreshCloudUI();if(retry)scheduleCloud(250);}
+}
+async function initCloud(){
+  durableFingerprint=canonical(cloudSnapshot());cloud.meta=loadCloudMeta();
+  // SDK 採非阻塞載入；即使網路或 CDN 故障，本機功能仍然可用。
+  try{
+    if(!window.supabase?.createClient)await new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0';
+      script.async=true;script.onload=resolve;script.onerror=()=>reject(safeCloudError('雲端連線元件載入失敗，請重新整理。'));
+      document.head.appendChild(script);
+    });
+    cloud.client=window.supabase.createClient(CLOUD_URL,CLOUD_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:KEY+':supabase-auth'}});
+    const {data,error}=await cloud.client.auth.getSession();if(error)throw error;
+    cloud.user=data.session?.user??null;cloud.ready=true;
+    // Auth 回呼內不等待 Supabase 查詢，以免與 SDK 內部鎖互相等待。
+    cloud.client.auth.onAuthStateChange((event,session)=>setTimeout(()=>{
+      const old=cloud.user?.id??null,next=session?.user??null;
+      cloud.user=next;
+      if(old!==(next?.id??null)){cloud.conflict=null;cloud.meta=loadCloudMeta();if(page==='cloud')cloudPage();cloudStatus(next?'登入成功，檢查資料版本…':'已登出，本機資料仍保留。');}
+      if(next&&(event==='SIGNED_IN'||event==='INITIAL_SESSION'))scheduleCloud(300);
+    },0));
+    if(page==='cloud')cloudPage();cloudStatus(cloud.user?'已登入，檢查資料版本…':'尚未登入，可繼續使用本機功能。');
+    if(cloud.user)scheduleCloud(0);
+  }catch(err){cloud.ready=false;cloudStatus('雲端初始化失敗：'+cloudSafeError(err)+' 可繼續使用本機功能。','bad');}
+}
+// 網頁保持開啟時定期拉取；回到前景或恢復連線時立即檢查。
+window.addEventListener('online',()=>scheduleCloud(0));
+window.addEventListener('offline',()=>{if(cloud.user&&!cloud.conflict)cloudStatus('目前離線，本機資料已保留。');});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleCloud(0);});
+setInterval(()=>{if(!document.hidden&&cloud.user&&!cloud.conflict)syncCloud();},25000);
+// 同一裝置如果開了另一個分頁並更新資料，避免舊分頁再次上傳過期狀態。
+window.addEventListener('storage',e=>{
+  if(e.key===KEY&&e.newValue!==JSON.stringify(state)){
+    cloud.stale=true;clearTimeout(cloud.timer);
+    storageWarning='另一個分頁已更新本機資料。請先匯出本分頁需要保留的內容，再重新整理。';
+    cloudStatus(storageWarning,'bad');
+  }
+});
+
+$('cloudBadge').onclick=()=>go('cloud');
 render();
+initCloud();
 </script></body></html>
