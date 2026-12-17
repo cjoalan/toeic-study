@@ -13,7 +13,13 @@
 .cloud-form{display:grid;gap:12px;max-width:440px}.cloud-form label{display:grid;gap:4px;font-weight:600}.cloud-form input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--ink)}
 .cloud-status{padding:10px 12px;border-radius:8px;background:#f3f6f6;overflow-wrap:anywhere}.cloud-email{overflow-wrap:anywhere}.cloud-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cloud-compare>div{padding:12px;border:1px solid var(--line);border-radius:8px}
 @media(max-width:480px){.cloud-compare{grid-template-columns:1fr}.cloud-header .tag{font-size:11px}.cloud-form button{min-height:44px}}
-</style></head><body><header><div><div class="eyebrow">PERSONAL LEARNING WORKSPACE</div><h1>TOEIC Study Desk</h1><p>個人多益學習工作區</p></div><div class="cloud-header"><span class="tag" style="background:#254852;color:#d0e7e3">雲端同步版 V1.4</span><button id="cloudBadge" type="button">雲端登入</button></div></header><nav id="nav"></nav><main id="main"></main><script id="seed" type="application/json">{"days": [], "words": [], "history": []}</script><script>
+/* 單字發音：把控制放在單字、搭配詞與例句附近，維持手機的觸控尺寸。 */
+.vocab-audio-toolbar{padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;margin:14px 0}.vocab-audio-toolbar label{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.vocab-audio-toolbar select{padding:6px 8px}.vocab-audio-toolbar .audio-status{margin-top:7px}
+.vocab-say{display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;color:var(--accent);background:var(--soft);border-color:#bbd9d2;padding:5px 9px;margin:5px 0;white-space:nowrap;min-height:32px}
+.vocab-say.playing{background:var(--accent);color:white;border-color:var(--accent)}.flash .vocab-say{align-self:center;min-width:108px}.vocab-term{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+@media(max-width:600px){.vocab-say,.vocab-audio-toolbar select,.vocab-audio-toolbar button{min-height:44px}.vocab-audio-toolbar .flex{gap:8px}.vocab-term{display:block}}
+</style></head><body><header><div><div class="eyebrow">PERSONAL LEARNING WORKSPACE</div><h1>TOEIC Study Desk</h1><p>個人多益學習工作區</p></div><div class="cloud-header"><span class="tag" style="background:#254852;color:#d0e7e3">雲端同步版 V1.5</span><button id="cloudBadge" type="button">雲端登入</button></div></header><nav id="nav"></nav><main id="main"></main><script id="seed" type="application/json">{"days": [], "words": [], "history": []}</script><script>
 'use strict';
 // 初始題庫保持空白；沿用 V1.3 的本機儲存鍵，登入後才啟用雲端同步。
 const seed=JSON.parse(document.getElementById('seed').textContent), KEY='toeic-study-desk-v1:'+location.pathname.replace(/index\.html$/,'').replace(/\/?$/,'/');
@@ -47,11 +53,11 @@ function bar(n,d){return `<div class="bar"><span style="width:${d?Math.min(100,n
 function home(){let first=state.history.filter((h,i,a)=>a.findIndex(x=>x.day===h.day)===i), total=first.reduce((s,h)=>s+(dayBy(h.day)?.questions.length||0),0), right=first.reduce((s,h)=>s+score(h),0), known=state.words.filter(w=>state.known[w.id]==='known').length, next=state.days.find(d=>!initialFor(d.day));$('main').innerHTML=`<div class="flex spread"><div><h2>學習總覽</h2><p class="muted">追蹤首次測驗表現，安排下一步學習。</p></div><button class="primary" id="next">${state.days.length===0?'匯入學習備份':next?'開始 Day '+next.day:'查看題庫'}</button></div><div class="grid section">${[['累積首次正確率',pct(right,total),`${right} / ${total} 題`],['已完成單元',first.length+' / 56','八週訓練單元'],['單字熟悉度',known+' / '+state.words.length,'需由你自行標記'],['累積首次作答',duration(first.reduce((s,h)=>s+h.seconds,0)),'不含重做時間']].map(x=>`<div class="card"><div class="label">${x[0]}</div><div class="metric">${x[1]}</div><small>${x[2]}</small></div>`).join('')}</div><div class="two section"><div class="card"><h3>各 Part 首次正確率（聽力與閱讀）</h3>${[2,3,4,5,6,7].map(p=>{let n=0,r=0;first.forEach(h=>dayBy(h.day)?.questions.forEach((q,i)=>{if(q.part===p){n++;if(q.answer===h.answers[i])r++}}));return `<p class="flex spread"><b>Part ${p}</b><span>${r}/${n} · ${pct(r,n)}</span></p>${bar(r,n)}`}).join('')}<p class="foot">原創題庫尚未經 ETS 校準，正確率不能直接換算正式分數。</p></div><div class="card"><h3>錯題複習</h3><p class="muted">可查看已完成測驗的錯題及不確定題，針對需要加強的觀念複習。</p><button id="mistakes">複習錯題</button></div></div><h3 class="section">測驗紀錄</h3><div class="card tablewrap"><table><thead><tr><th>單元</th><th>首次正確率</th><th>首次時間</th><th>重做次數</th><th>操作</th></tr></thead><tbody>${state.days.map(d=>{let h=initialFor(d.day),count=state.history.filter(x=>x.day===d.day).length;return `<tr><td><b>Day ${d.day}</b><br><small>${esc(d.title)}</small></td><td>${h?pct(score(h),d.questions.length):'未測驗'}</td><td>${h?duration(h.seconds):'尚無'}</td><td>${Math.max(0,count-1)}</td><td><button data-start="${d.day}">${h?'重做':'作答'}</button> ${h?`<button data-review="${d.day}">詳解</button>`:''}</td></tr>`}).join('')}</tbody></table></div><details><summary>查看所有作答紀錄（含重做）</summary><div class="card tablewrap"><table><tr><th>單元</th><th>類型</th><th>答對</th><th>時間</th></tr>${state.history.map((h,i)=>`<tr><td>Day ${h.day}</td><td>${state.history.findIndex(x=>x.day===h.day)===i?'首次':'重做'}</td><td>${score(h)}/${dayBy(h.day)?.questions.length||0}</td><td>${duration(h.seconds)}</td></tr>`).join('')}</table></div></details>`;$('next').onclick=()=>state.days.length===0?go('settings'):next?start(next.day):go('bank');$('mistakes').onclick=()=>{bankFilter.status='wrong';go('bank')};document.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(+b.dataset.start));document.querySelectorAll('[data-review]').forEach(b=>b.onclick=()=>{bankFilter={text:'',day:b.dataset.review,part:'all',status:'all'};go('bank')});}
 // 單字庫：原始詞形、KK 音標、搭配詞、熟悉狀態與個人筆記。
 function getWords(){let s=wordFilter.text.toLowerCase().trim();return orderWords(state.words.filter(w=>(wordFilter.day==='all'||w.day===+wordFilter.day)&&(wordFilter.known==='all'||(wordFilter.known==='known')===(state.known[w.id]==='known'))&&[w.term,w.meaning,w.example,w.exampleZh,w.kk,w.usage,w.sentence,w.sentenceZh].join(' ').toLowerCase().includes(s)))}
-function words(){ $('main').innerHTML=`<h2>個人單字庫</h2><p class="muted">點選用法與例句可展開補充說明；可隨機排列、篩選及複習單字。</p><div class="searchbar"><input id="wsearch" type="search" placeholder="搜尋英文、中文或搭配詞…" value="${esc(wordFilter.text)}"><select id="wday"><option value="all">所有日期</option>${[...new Set(state.words.map(w=>w.day))].sort((a,b)=>a-b).map(n=>`<option value="${n}" ${wordFilter.day===String(n)?'selected':''}>Day ${n}</option>`).join('')}</select><select id="wknown"><option value="all">所有狀態</option><option value="unknown" ${wordFilter.known==='unknown'?'selected':''}>待複習</option><option value="known" ${wordFilter.known==='known'?'selected':''}>已熟悉</option></select><label class="flex"><input type="checkbox" id="whide" ${wordFilter.hide?'checked':''}>隱藏中文</label><select id="wordorder" aria-label="單字排列方式"><option value="random" ${wordOrder==='random'?'selected':''}>隨機排列</option><option value="original" ${wordOrder==='original'?'selected':''}>原始順序</option></select><button id="wshuffle">重新洗牌</button><button id="wflash">單字卡複習</button></div><div id="wordlist"></div>`;$('wsearch').oninput=e=>{wordFilter.text=e.target.value;wordRows()};$('wday').onchange=e=>{wordFilter.day=e.target.value;wordRows()};$('wknown').onchange=e=>{wordFilter.known=e.target.value;wordRows()};$('whide').onchange=e=>{wordFilter.hide=e.target.checked;wordRows()};$('wordorder').onchange=e=>{wordOrder=e.target.value;if(wordOrder==='random')reshuffleWords();wordRows()};$('wshuffle').onclick=()=>{wordOrder='random';$('wordorder').value='random';reshuffleWords();wordRows()};$('wflash').onclick=()=>{flashIndex=0;flashReveal=false;go('flash')};wordRows()}
+function words(){ $('main').innerHTML=`<h2>個人單字庫</h2><p class="muted">點選發音收聽英文，展開用法與例句可查看補充說明。</p>${vocabAudioToolbar()}<div class="searchbar"><input id="wsearch" type="search" placeholder="搜尋英文、中文或搭配詞…" value="${esc(wordFilter.text)}"><select id="wday"><option value="all">所有日期</option>${[...new Set(state.words.map(w=>w.day))].sort((a,b)=>a-b).map(n=>`<option value="${n}" ${wordFilter.day===String(n)?'selected':''}>Day ${n}</option>`).join('')}</select><select id="wknown"><option value="all">所有狀態</option><option value="unknown" ${wordFilter.known==='unknown'?'selected':''}>待複習</option><option value="known" ${wordFilter.known==='known'?'selected':''}>已熟悉</option></select><label class="flex"><input type="checkbox" id="whide" ${wordFilter.hide?'checked':''}>隱藏中文</label><select id="wordorder" aria-label="單字排列方式"><option value="random" ${wordOrder==='random'?'selected':''}>隨機排列</option><option value="original" ${wordOrder==='original'?'selected':''}>原始順序</option></select><button id="wshuffle">重新洗牌</button><button id="wflash">單字卡複習</button></div><div id="wordlist"></div>`;$('wsearch').oninput=e=>{wordFilter.text=e.target.value;wordRows()};$('wday').onchange=e=>{wordFilter.day=e.target.value;wordRows()};$('wknown').onchange=e=>{wordFilter.known=e.target.value;wordRows()};$('whide').onchange=e=>{wordFilter.hide=e.target.checked;wordRows()};$('wordorder').onchange=e=>{wordOrder=e.target.value;if(wordOrder==='random')reshuffleWords();wordRows()};$('wshuffle').onclick=()=>{wordOrder='random';$('wordorder').value='random';reshuffleWords();wordRows()};$('wflash').onclick=()=>{flashIndex=0;flashReveal=false;go('flash')};wordRows()}
 // 用法與完整例句共用元件；隱藏中文時不揭露答案。
-function usageHTML(w){return w.usage||w.sentence?`<details class="usage"><summary>用法與例句</summary><p>${esc(w.usage)}</p><p lang="en">${esc(w.sentence)}</p><p class="muted">${esc(w.sentenceZh)}</p></details>`:'';}
-function wordRows(){const ws=getWords();$('wordlist').innerHTML=`<p class="muted">符合 ${ws.length} 項 / 共 ${state.words.length} 項</p><div class="card tablewrap"><table><thead><tr><th>單字 / KK 音標</th><th>中文與詞性</th><th>搭配詞</th><th>狀態</th></tr></thead><tbody>${ws.map(w=>`<tr><td><div class="word">${esc(w.term)}</div><div class="kk">[${esc(w.kk)}]</div><small>Day ${w.day} · ${esc(w.source||'新增')}</small></td><td>${esc(w.pos)}<br>${wordFilter.hide?'<span class="hiddenmeaning">已隱藏</span>':esc(w.meaning)}</td><td>${esc(w.example)}<br><small>${wordFilter.hide?'':esc(w.exampleZh)}</small>${wordFilter.hide?'':usageHTML(w)}</td><td><button data-known="${esc(w.id)}" class="${state.known[w.id]==='known'?'primary':''}">${state.known[w.id]==='known'?'已熟悉':'待複習'}</button></td></tr>`).join('')||'<tr><td colspan="4">沒有符合條件的單字。</td></tr>'}</tbody></table></div>`;document.querySelectorAll('[data-known]').forEach(b=>b.onclick=()=>{let id=b.dataset.known;state.known[id]=state.known[id]==='known'?'unknown':'known';save();wordRows()})}
-function flash(){let ws=getWords();let w=ws[flashIndex%Math.max(1,ws.length)];$('main').innerHTML=`<h2>單字卡複習</h2><p class="muted">沿用單字庫的搜尋與篩選條件。當前順序：${wordOrder==='random'?'隨機':'原始'}。</p><p><button id="fshuffle">重新洗牌</button></p>${w?`<div class="card flash"><small>${flashIndex%ws.length+1} / ${ws.length} · Day ${w.day}</small><div class="word">${esc(w.term)}</div><p class="kk">[${esc(w.kk)}]</p>${flashReveal?`<p><b>${esc(w.pos)} ${esc(w.meaning)}</b></p><p>${esc(w.example)}<br>${esc(w.exampleZh)}</p>${usageHTML(w)}`:'<p class="muted">先回想中文意思，再顯示答案。</p>'}</div><div class="flex"><button id="prev">上一張</button><button id="reveal" class="primary">${flashReveal?'隱藏答案':'顯示答案'}</button><button id="miss">不熟悉</button><button id="know">已熟悉</button><button id="skip">下一張</button></div>`:'<div class="card">沒有符合目前篩選條件的單字。</div>'}<p><button id="backwords">返回單字庫</button></p>`;$('fshuffle').onclick=()=>{wordOrder='random';reshuffleWords();flashIndex=0;flashReveal=false;flash()};$('backwords').onclick=()=>go('words');if(!w)return;function move(delta){flashIndex=(flashIndex+delta+ws.length)%ws.length;flashReveal=false;flash()}$('prev').onclick=()=>move(-1);$('skip').onclick=()=>move(1);$('reveal').onclick=()=>{flashReveal=!flashReveal;flash()};['miss','know'].forEach(id=>$(id).onclick=()=>{state.known[w.id]=id==='know'?'known':'unknown';save();flashReveal=false;if(getWords().some(item=>item.id===w.id))flashIndex++;flash()})}
+function usageHTML(w){return w.usage||w.sentence?`<details class="usage"><summary>用法與例句</summary><p>${esc(w.usage)}</p><p lang="en">${esc(w.sentence)}</p>${vocabPronounceHTML(w,"sentence")}<p class="muted">${esc(w.sentenceZh)}</p></details>`:'';}
+function wordRows(){const ws=getWords();$('wordlist').innerHTML=`<p class="muted">符合 ${ws.length} 項 / 共 ${state.words.length} 項</p><div class="card tablewrap"><table><thead><tr><th>單字 / KK 音標</th><th>中文與詞性</th><th>搭配詞</th><th>狀態</th></tr></thead><tbody>${ws.map(w=>`<tr><td><div class="vocab-term"><div class="word" lang="en">${esc(w.term)}</div>${vocabPronounceHTML(w,"term")}</div><div class="kk">[${esc(w.kk)}]</div><small>Day ${w.day} · ${esc(w.source||'新增')}</small></td><td>${esc(w.pos)}<br>${wordFilter.hide?'<span class="hiddenmeaning">已隱藏</span>':esc(w.meaning)}</td><td><span lang="en">${esc(w.example)}</span><br>${vocabPronounceHTML(w,"example")}<br><small>${wordFilter.hide?'':esc(w.exampleZh)}</small>${wordFilter.hide?'':usageHTML(w)}</td><td><button data-known="${esc(w.id)}" class="${state.known[w.id]==='known'?'primary':''}">${state.known[w.id]==='known'?'已熟悉':'待複習'}</button></td></tr>`).join('')||'<tr><td colspan="4">沒有符合條件的單字。</td></tr>'}</tbody></table></div>`;document.querySelectorAll('[data-known]').forEach(b=>b.onclick=()=>{let id=b.dataset.known;state.known[id]=state.known[id]==='known'?'unknown':'known';save();wordRows()});bindVocabAudio()}
+function flash(){let ws=getWords();let w=ws[flashIndex%Math.max(1,ws.length)];$('main').innerHTML=`<h2>單字卡複習</h2><p class="muted">沿用單字庫的搜尋與篩選條件。當前順序：${wordOrder==='random'?'隨機':'原始'}。</p>${vocabAudioToolbar()}<p><button id="fshuffle">重新洗牌</button></p>${w?`<div class="card flash"><small>${flashIndex%ws.length+1} / ${ws.length} · Day ${w.day}</small><div class="word" lang="en">${esc(w.term)}</div>${vocabPronounceHTML(w,"term")}<p class="kk">[${esc(w.kk)}]</p>${flashReveal?`<p><b>${esc(w.pos)} ${esc(w.meaning)}</b></p><p><span lang="en">${esc(w.example)}</span><br>${esc(w.exampleZh)}</p>${vocabPronounceHTML(w,"example")}${usageHTML(w)}`:'<p class="muted">先回想中文意思，再顯示答案。</p>'}</div><div class="flex"><button id="prev">上一張</button><button id="reveal" class="primary">${flashReveal?'隱藏答案':'顯示答案'}</button><button id="miss">不熟悉</button><button id="know">已熟悉</button><button id="skip">下一張</button></div>`:'<div class="card">沒有符合目前篩選條件的單字。</div>'}<p><button id="backwords">返回單字庫</button></p>`;$('fshuffle').onclick=()=>{wordOrder='random';reshuffleWords();flashIndex=0;flashReveal=false;flash()};$('backwords').onclick=()=>go('words');bindVocabAudio();if(!w)return;function move(delta){flashIndex=(flashIndex+delta+ws.length)%ws.length;flashReveal=false;flash()}$('prev').onclick=()=>move(-1);$('skip').onclick=()=>move(1);$('reveal').onclick=()=>{flashReveal=!flashReveal;flash()};['miss','know'].forEach(id=>$(id).onclick=()=>{state.known[w.id]=id==='know'?'known':'unknown';save();flashReveal=false;if(getWords().some(item=>item.id===w.id))flashIndex++;flash()})}
 
 // 聽力資料規格：Part 2 直接將 stem 與三個 options 朗讀；Part 3/4 用 audioId 連結 listening 題組。
 // 保持舊題相容：原版純閱讀測驗完全不需要 listening 欄位。
@@ -64,6 +70,71 @@ function speechPrefs(){
   v.mode=v.mode==='exam'?'exam':'practice';v.accent=accents.some(a=>a[0]===v.accent)?v.accent:'auto';v.rate=[0.8,0.9,1,1.1,1.2].includes(v.rate)?v.rate:1;
   state.speechPrefs=v;return v;
 }
+// V1.5 單字發音：共用既有聽力的語音工作階段，但使用獨立口音、語速；
+// 不計入測驗播放次數，也不更動單字熟悉度、雲端資料或已完成成績。
+const vocabAudioLabels={term:'發音',example:'朗讀搭配詞',sentence:'朗讀例句'};
+function vocabSpeechPrefs(){
+  const v=state.vocabSpeechPrefs&&typeof state.vocabSpeechPrefs==='object'&&!Array.isArray(state.vocabSpeechPrefs)?state.vocabSpeechPrefs:{};
+  v.accent=accents.some(a=>a[0]===v.accent)?v.accent:'en-US';
+  v.rate=[0.8,0.9,1,1.1,1.2].includes(v.rate)?v.rate:1;
+  state.vocabSpeechPrefs=v;
+  return v;
+}
+function vocabKey(id,field){return 'vocab:'+JSON.stringify([String(id),field]);}
+// 只讀取單字資料中的英文欄位，絕不朗讀翻譯、KK 音標或作答紀錄。
+function vocabPronounceHTML(w,field){
+  if(!Object.hasOwn(vocabAudioLabels,field)||typeof w[field]!=='string'||!w[field].trim())return '';
+  const label=vocabAudioLabels[field];
+  return `<button type="button" class="vocab-say" data-vocab-say="${esc(vocabKey(w.id,field))}" data-word-id="${esc(w.id)}" data-word-field="${field}" data-label="${label}" aria-label="${esc(label+'：'+w.term)}" aria-pressed="false" title="${esc(label)}">🔊 ${label}</button>`;
+}
+function vocabAudioToolbar(){
+  const prefs=vocabSpeechPrefs();
+  return `<div class="vocab-audio-toolbar"><div class="flex"><label>發音口音 <select id="vocabAccent">${accents.map(([v,l])=>`<option value="${v}" ${prefs.accent===v?'selected':''}>${l}</option>`).join('')}</select></label><label>語速 <select id="vocabRate">${[0.8,0.9,1,1.1,1.2].map(v=>`<option value="${v}" ${prefs.rate===v?'selected':''}>${v.toFixed(1)}×</option>`).join('')}</select></label><button type="button" id="vocabStop" disabled>停止播放</button></div><div id="vocabAudioStatus" class="audio-status" role="status" aria-live="polite"></div></div>`;
+}
+function refreshVocabAudioWidgets(){
+  const supported=!!getSpeechEngine(),active=!!speechSession&&speechSession.key.startsWith('vocab:');
+  document.querySelectorAll('[data-vocab-say]').forEach(b=>{
+    const playing=active&&speechSession.key===b.dataset.vocabSay;
+    b.disabled=!supported||!!speechSession&&!active;
+    b.textContent=playing?'■ 停止':'🔊 '+b.dataset.label;
+    b.setAttribute('aria-pressed',String(playing));
+    b.classList.toggle('playing',playing);
+  });
+  if($('vocabStop'))$('vocabStop').disabled=!active;
+  for(const id of ['vocabAccent','vocabRate'])if($(id))$(id).disabled=!supported||active;
+  const status=$('vocabAudioStatus');
+  if(status){
+    if(!supported)status.textContent='此瀏覽器不支援語音合成，請改用支援英文語音的瀏覽器。';
+    else if(speechMessageKey.startsWith('vocab:')&&speechMessage)status.textContent=speechMessage;
+    else status.textContent='點擊發音按鈕收聽英文，可重複播放。實際口音依裝置語音而定。';
+  }
+}
+// 在使用者直接點擊時呼叫既有 playSpeech，讓 iPhone 等瀏覽器可以啟動語音。
+function playVocab(id,field){
+  if(!Object.hasOwn(vocabAudioLabels,field))return;
+  const w=state.words.find(x=>String(x.id)===String(id));
+  const text=w&&typeof w[field]==='string'?w[field].trim():'';
+  if(!text||!getSpeechEngine())return;
+  const key=vocabKey(id,field);
+  if(speechSession){
+    if(!speechSession.key.startsWith('vocab:'))return; // 不打斷進行中的測驗聽力。
+    if(speechSession.key===key){stopSpeech();return;}
+    stopSpeech(); // 使用者點另一個單字，立即停止上一個，避免音訊排隊。
+  }
+  const p=vocabSpeechPrefs();
+  playSpeech([{speaker:'Narrator',text,lang:'en-US'}],key,{mode:'practice',rate:p.rate,accent:p.accent});
+}
+function bindVocabAudio(){
+  const buttons=[...document.querySelectorAll('[data-vocab-say]')];
+  // 篩選、換單字卡或隱藏例句時，若播放來源已離開畫面，停止原音訊。
+  if(speechSession?.key.startsWith('vocab:')&&!buttons.some(b=>b.dataset.vocabSay===speechSession.key))stopSpeech();
+  buttons.forEach(b=>b.onclick=()=>playVocab(b.dataset.wordId,b.dataset.wordField));
+  if($('vocabStop'))$('vocabStop').onclick=()=>{if(speechSession?.key.startsWith('vocab:'))stopSpeech();};
+  if($('vocabAccent'))$('vocabAccent').onchange=e=>{vocabSpeechPrefs().accent=e.target.value;save();};
+  if($('vocabRate'))$('vocabRate').onchange=e=>{vocabSpeechPrefs().rate=Number(e.target.value);save();};
+  refreshVocabAudioWidgets();
+}
+
 function audioGroup(d,q){return (d.listening||[]).find(g=>g.id===q.audioId);}
 function groupKey(d,q,i){return q.part===2?'day'+d.day+':q'+i:'day'+d.day+':g'+q.audioId;}
 function getSpeechEngine(){return typeof window.speechSynthesis!=='undefined'&&typeof window.SpeechSynthesisUtterance==='function'?window.speechSynthesis:null;}
@@ -101,6 +172,7 @@ function listenLines(d,q,i){
 }
 function audioCount(draft,key){return Number(draft?.audioPlays?.[key]||0);}
 function refreshAudioWidgets(){
+  refreshVocabAudioWidgets();
   const busy=!!speechSession;
   document.querySelectorAll('[data-audio-play]').forEach(b=>{
     const key=b.dataset.audioPlay, mode=b.dataset.mode;
@@ -414,7 +486,7 @@ function refreshCloudUI(){
   for(const id of ['cloudSyncNow','cloudLogout','cloudLogin'])if($(id))$(id).disabled=cloud.busy||!cloud.ready||cloud.stale&&id==='cloudSyncNow';
 }
 function cloudPage(){
-  $('main').innerHTML=`<h2>雲端同步</h2><p class="muted">使用同一個個人帳號登入電腦與手機。新題庫、單字庫、熟悉度及已交卷紀錄會同步；尚未交卷及聽力設定保留於各裝置。</p>
+  $('main').innerHTML=`<h2>雲端同步</h2><p class="muted">使用同一個個人帳號登入電腦與手機。新題庫、單字庫、熟悉度及已交卷紀錄會同步；尚未交卷及語音設定保留於各裝置。</p>
   <div class="card"><h3>${cloud.user?'帳號與同步狀態':'登入個人帳號'}</h3>
   ${cloud.user?`<p class="cloud-email">${esc(cloud.user.email||'已登入')}</p><div class="flex"><button id="cloudSyncNow" class="primary">立即同步</button><button id="cloudLogout">登出</button></div><p class="foot">登出後仍保留這個瀏覽器的學習資料。若為共用裝置，請勿讓他人使用相同瀏覽器設定檔。</p>`:`<form id="cloudForm" class="cloud-form"><label>電子郵件<input id="cloudEmail" type="email" autocomplete="username" required></label><label>密碼<input id="cloudPassword" type="password" autocomplete="current-password" required></label><button class="primary" id="cloudLogin" type="submit">登入並同步</button></form><p class="foot">使用在 Supabase 建立的專屬帳號。未登入也能在本機使用，網站不提供公開註冊。</p>`}
   <p id="cloudStatus" role="status" aria-live="polite" class="cloud-status"></p></div>
